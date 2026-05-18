@@ -1,4 +1,4 @@
-package terminal;
+package org.example.repl_java;
 
 public class Main {
 
