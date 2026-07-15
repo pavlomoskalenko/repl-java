@@ -1,105 +1,87 @@
 package org.example.repl_java;
 
 import java.io.IOException;
-import java.io.PrintStream;
-import java.nio.file.*;
+import java.io.PrintWriter;
 import java.util.*;
-import java.util.concurrent.ExecutionException;
 
-import io.codecrafters.terminal.command.Command;
-import io.codecrafters.terminal.command.CommandResult;
-import io.codecrafters.terminal.command.builtin.*;
-import io.codecrafters.terminal.parser.InputParser;
-import io.codecrafters.terminal.parser.ParsedInput;
-import io.codecrafters.terminal.parser.Redirect;
+import org.example.repl_java.commands.Command;
+import org.example.repl_java.commands.CommandResult;
+import org.example.repl_java.commands.StartOptions;
+import org.example.repl_java.jobs.Job;
+import org.example.repl_java.commands.exceptions.ExecutableException;
+import org.jline.reader.EndOfFileException;
+import org.jline.reader.LineReader;
+import org.jline.reader.LineReaderBuilder;
+import org.jline.reader.UserInterruptException;
+import org.jline.reader.impl.DefaultParser;
+import org.jline.terminal.TerminalBuilder;
 
-public class Terminal {
-    private final Map<String, Command> commands = new HashMap<>();
+import org.example.repl_java.completions.CompletionWidget;
+import org.example.repl_java.io.TerminalReader;
+import org.example.repl_java.io.TerminalWriter;
+import org.example.repl_java.parsing.InputParser;
+import org.example.repl_java.parsing.ParsedInput;
 
-    private boolean isLooping = true;
-    private Path workingDir = Paths.get("").toAbsolutePath();
+public final class Terminal {
+    private final TerminalSession session;
+    private final TerminalReader reader;
+    private final TerminalWriter writer;
 
-    public Terminal() {
-        commands.put("echo", new EchoCommand());
-        commands.put("type", new TypeCommand());
-        commands.put("pwd", new PwdCommand());
-        commands.put("exit", new ExitCommand());
-        commands.put("cd", new CdCommand());
+    public Terminal() throws IOException {
+        this.session = new TerminalSession();
+        org.jline.terminal.Terminal terminal = TerminalBuilder.builder()
+                                                              .system(true)
+                                                              .build();
+
+        /* Init reader */
+        DefaultParser parser = new DefaultParser();
+        parser.setEscapeChars(null);
+        LineReader lineReader = LineReaderBuilder.builder()
+                .terminal(terminal)
+                .parser(parser)
+                .build();
+
+        /* Init writer */
+        PrintWriter printWriter = terminal.writer();
+
+        CompletionWidget completionWidget = new CompletionWidget(lineReader, printWriter, session);
+        lineReader.getKeyMaps().get(LineReader.MAIN).bind(completionWidget, "\t");
+
+        this.reader = new TerminalReader(lineReader, new InputParser());
+        this.writer = new TerminalWriter(printWriter);
     }
 
     public void run() {
-        while (isLooping) {
-            System.out.print("$ ");
-            Scanner scanner = new Scanner(System.in);
-            String input = scanner.nextLine();
+        while (session.isActive()) {
+            List<Job> finished = session.getJobManager().reapFinished();
+            finished.forEach(writer::printDoneJob);
 
-            ParsedInput parsedInput = new InputParser().parse(input);
-            if (parsedInput == null) {
+            ParsedInput input;
+            try {
+                input = reader.readLine("$ ");
+            } catch (UserInterruptException | EndOfFileException _) {
+                break;
+            }
+
+            if (input == null) continue;
+
+            Command command = session.getCommandsLookup().resolveCommand(input.command()).orElse(null);
+            if (command == null) {
+                writer.printExceptionMessage(String.format("%s: command not found", input.command()), input.redirects(), session);
                 continue;
             }
 
-            String command = parsedInput.command();
-            List<String> arguments = parsedInput.arguments();
-
-            Map<Redirect.Stream, Redirect> redirects = new EnumMap<>(Redirect.Stream.class);
-            for (Redirect r : parsedInput.redirects()) {
-                redirects.put(r.stream(), r);
-            }
-
             try {
-                Command commandToExecute = commands.get(command);
-                if (commandToExecute != null) {
-                    CommandResult result = commandToExecute.execute(this, arguments);
-                    printResult(redirects, result);
-                    continue;
+                if (input.isBackgroundJob()) {
+                    Job job = session.getJobManager().submit(input, command, session);
+                    writer.printBGJobInfo(job);
+                } else {
+                    CommandResult result = command.start(input.arguments(), session, StartOptions.FOREGROUND).waitForResult();
+                    writer.printResult(result, input.redirects(), session);
                 }
-
-                Path candidate = Executables.findExecutable(command);
-                if (candidate != null) {
-                    CommandResult result = Executables.execute(command, arguments);
-                    printResult(redirects, result);
-                    continue;
-                }
-            } catch (IOException | InterruptedException | ExecutionException ex){
-                System.out.println("Something went wrong while trying to execute " + command
-                        + ": " + ex.getLocalizedMessage());
+            } catch (ExecutableException e) {
+                writer.printExceptionMessage(e.getMessage(), input.redirects(), session);
             }
-
-            System.out.printf("%s: command not found%n", command);
         }
-    } 
-
-    private void printResult(Map<Redirect.Stream, Redirect> redirects, CommandResult result) throws IOException {
-        writeStream(redirects, Redirect.Stream.STDOUT, result.successResult());
-        writeStream(redirects, Redirect.Stream.STDERR, result.errorResult());
-    }
-
-    private void writeStream(Map<Redirect.Stream, Redirect> redirects, Redirect.Stream stream, String content) throws IOException {
-        Redirect redirect = redirects.get(stream);
-        if (redirect != null) {
-            content = !content.isBlank() ? content + System.lineSeparator() : content;
-            Files.writeString(workingDir.resolve(redirect.target()), content,
-                    redirect.mode() == Redirect.Mode.APPEND ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING,
-                    StandardOpenOption.CREATE);
-        } else if (!content.isBlank()) {
-            PrintStream out = (stream == Redirect.Stream.STDOUT) ? System.out : System.err;
-            out.println(content);
-        }
-    }
-
-    public void terminate() {
-        isLooping = false;
-    }
-
-    public Set<String> getBuiltInCommandsNames() {
-        return Collections.unmodifiableSet(commands.keySet());
-    }
-
-    public Path getWorkingDir() {
-        return workingDir;
-    }
-
-    public void setWorkingDir(Path path) {
-        workingDir = path;
     }
 }

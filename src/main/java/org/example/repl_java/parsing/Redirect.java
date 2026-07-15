@@ -1,4 +1,4 @@
-package io.codecrafters.terminal.parser;
+package org.example.repl_java.parsing;
 
 import java.nio.file.Path;
 

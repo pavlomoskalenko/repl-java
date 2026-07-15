@@ -1,13 +1,13 @@
-package io.codecrafters.terminal.parser;
+package org.example.repl_java.parsing;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 
-import static io.codecrafters.terminal.parser.Redirect.Mode.APPEND;
-import static io.codecrafters.terminal.parser.Redirect.Mode.OVERWRITE;
-import static io.codecrafters.terminal.parser.Redirect.Stream.STDERR;
-import static io.codecrafters.terminal.parser.Redirect.Stream.STDOUT;
+import static org.example.repl_java.parsing.Redirect.Mode.APPEND;
+import static org.example.repl_java.parsing.Redirect.Mode.OVERWRITE;
+import static org.example.repl_java.parsing.Redirect.Stream.STDERR;
+import static org.example.repl_java.parsing.Redirect.Stream.STDOUT;
 
 public class InputParser {
 
@@ -15,6 +15,8 @@ public class InputParser {
         INSIDE_SINGLE_QUOTES, INSIDE_DOUBLE_QUOTES, BACKSLASH,
         DOUBLE_QUOTES_BACKSLASH, RAW
     }
+
+    private static final String BACKGROUND_JOB_TOKEN = "&";
 
     public ParsedInput parse(String input) {
         if (input.isBlank()) {
@@ -82,6 +84,9 @@ public class InputParser {
 
     private ParsedInput buildParsedInput(List<String> tokens) {
         String command = tokens.getFirst();
+        boolean isBackgroundJob = tokens.getLast().equals(BACKGROUND_JOB_TOKEN);
+        if (isBackgroundJob) tokens.removeLast();
+
         List<String> arguments = new ArrayList<>();
         List<Redirect> redirects = new ArrayList<>();
 
@@ -96,7 +101,7 @@ public class InputParser {
             }
         }
 
-        return new ParsedInput(command, arguments, redirects);
+        return new ParsedInput(String.join(" ", tokens), command, arguments, redirects, isBackgroundJob);
     }
 
     private Path consumeTarget(List<String> tokens, int index, String operator) {

@@ -1,16 +1,20 @@
-package io.codecrafters.terminal.command.builtin;
-
-import org.example.repl_java.Terminal;
-import io.codecrafters.terminal.command.Command;
-import io.codecrafters.terminal.command.CommandResult;
+package org.example.repl_java.commands.builtin;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-public class CdCommand implements Command {
+import org.example.repl_java.TerminalSession;
+import org.example.repl_java.commands.CommandResult;
+
+public class CdCommand extends BuiltInCommand {
+
+    public CdCommand(String name) {
+        super(name);
+    }
+
     @Override
-    public CommandResult execute(Terminal terminal, List<String> arguments) {
+    public CommandResult execute(List<String> arguments, TerminalSession session) {
         String HOME = System.getenv("HOME");
         String path = arguments.isEmpty() ? HOME : arguments.getFirst();
         if (path.equals("~")) {
@@ -19,7 +23,7 @@ public class CdCommand implements Command {
             path = HOME + path.substring(1);
         }
 
-        Path newWorkingDir = terminal.getWorkingDir().resolve(path).normalize();
+        Path newWorkingDir = session.getWorkingDir().resolve(path).normalize();
         if (!Files.isDirectory(newWorkingDir)) {
             return new CommandResult(
                 CommandResult.ERROR_STATUS,
@@ -28,7 +32,7 @@ public class CdCommand implements Command {
             );
         }
 
-        terminal.setWorkingDir(newWorkingDir);
+        session.setWorkingDir(newWorkingDir);
         return new CommandResult(CommandResult.SUCCESS_STATUS, null, null);
     }
 }
